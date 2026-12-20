@@ -4,7 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PC monitor</title>
-<script>document.documentElement.dataset.theme = new URLSearchParams(location.search).get("theme") || localStorage.getItem("pcmon.theme") || "hud";</script>
+<script>{   // before the first paint: the chosen theme, and whether it is one of the theme pack's skins
+  const d = document.documentElement.dataset;
+  d.theme = new URLSearchParams(location.search).get("theme") || localStorage.getItem("pcmon.theme") || "hud";
+  if (d.theme !== "hud" && d.theme !== "hyperspace") d.skin = "";
+}</script>
 <style>
   :root {
     color-scheme: dark;
@@ -162,6 +166,7 @@
   #alert-banner.critical { border-color: var(--critical); background: rgba(255,77,77,.1); box-shadow: 0 0 16px rgba(255,77,77,.35); }
   #alert-banner.flash { animation: flash .5s ease-in-out 4; }
   @keyframes flash { 50% { background: rgba(255,77,77,.4); } }
+  @keyframes flash-skin { 50% { background: color-mix(in srgb, var(--critical) 40%, transparent); } }
   .alerts-panel { padding: clamp(6px, 1vh, 14px) 14px; display: grid; gap: clamp(3px, .8vh, 10px); align-content: start; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
   .alerts-panel h2 { font-size: clamp(14px, 1.8vh, 18px); margin: 0; color: var(--heading); }
   .ap-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
@@ -259,8 +264,381 @@
   html[data-theme="hyperspace"] #droids { display: block; }
   html[data-theme="hyperspace"] #companion-img, html[data-theme="hyperspace"] .bubble { display: none; }
   html[data-theme="hyperspace"] .tip { border-radius: 0; font-family: var(--font-value); font-size: 12px; }
-  .theme-pick { min-width: 9.5em; background: rgba(15,29,43,.85); border: 1px solid var(--edge); color: var(--text-primary); font: inherit; font-size: 14px; padding: 4px 8px; border-radius: 6px; cursor: pointer; }
+  #app-ver { font: 400 13px/1 var(--font); letter-spacing: .3px; color: var(--text-secondary); text-shadow: none; text-transform: none; margin-left: 12px; white-space: nowrap; }
+  .theme-row { display: inline-flex; align-items: stretch; gap: 4px; }
+  .theme-step { width: 24px; padding: 0; font-size: 18px; font-weight: 700; line-height: 1; }
+  /* The same widths in every theme (each a little over the widest any theme's font makes it), so
+     the Theme list and its < > buttons stay put while you click through the themes. */
+  .theme-row .theme-pick { width: 161px; }
+  label[for="theme-select"] { min-width: 50px; text-align: right; }
+  /* The header wraps onto two lines where Neon HUD's does, whatever the theme's fonts: #brand-probe
+     is Neon HUD's title and hardware line, unseen; brandWidth() gives the brand that width to wrap by. */
+  #brand-probe { position: absolute; left: -9999px; top: 0; visibility: hidden; white-space: nowrap;
+    font-family: "Fira Sans Condensed", "Fira Sans", system-ui, sans-serif; }
+  #brand-probe .h1 { font-size: clamp(20px, 2.7vh, 28px); font-weight: 700; letter-spacing: .5px; line-height: 1.1; }
+  #brand-probe small { font: 400 13px/1 inherit; letter-spacing: .3px; margin-left: 12px; }
+  #brand-probe .hw { font-size: 15px; }
+  html[data-skin] .brand { flex: 1000 1 var(--brand-w, auto); min-width: 0; }
+  html[data-skin] .brand > div { min-width: 0; }
+  html[data-skin] header h1, html[data-skin] #hw { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ranges [data-range="300"] { min-width: 74px; }  .ranges [data-range="900"] { min-width: 78px; }
+  .ranges [data-range="3600"] { min-width: 54px; } .ranges [data-range="session"] { min-width: 90px; }
+  #open-table { min-width: 68px; }  #open-phone { min-width: 104px; }
+  #conn { min-width: 76px; justify-content: center; }
+  .theme-pick { width: 11.5em; background: rgba(15,29,43,.85); border: 1px solid var(--edge); color: var(--text-primary); font: inherit; font-size: 14px; padding: 4px 8px; border-radius: 6px; cursor: pointer; }
   html[data-theme="hyperspace"] .theme-pick { background: var(--panel-2); border-radius: 0; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }
+
+  /* ================================================================== theme pack
+     Every theme below is a pure reskin: one html[data-theme="id"] block of variables, a
+     line in THEMES (in the script) and, optionally, one art file in static/themes/.
+     The skin rules here turn those variables into the look; none of them changes a
+     size, padding or position, so the layout is the same in every theme.
+     Variables a theme sets:
+       --bg --panel --panel-border --accent --text --muted --good --warn --bad   (required, #rrggbb)
+       --accent-2 --chart-1..3 --gauge-gpu --gauge-cpu --gauge-arc (#rrggbb)   (default: accents)
+       --gauge-arc-2 (gradient end) --gauge-glow --gauge-fill --gauge-fill-2 (radial centre)
+       --font-head --font-body --font-num   --head-case --head-spacing --head-weight
+       --bg-image --panel-bg --panel-2 --panel-shadow --radius --btn-radius --glow-pct
+       --line-glow (0..1: chart line halo) --core-radius --core-edge --grid --axis (#rrggbb) */
+  @font-face { font-family: "Rajdhani"; font-weight: 500; font-display: swap; src: local("Rajdhani Medium"), url(/fonts/rajdhani-500.woff2) format("woff2"); }
+  @font-face { font-family: "Rajdhani"; font-weight: 600; font-display: swap; src: local("Rajdhani SemiBold"), url(/fonts/rajdhani-600.woff2) format("woff2"); }
+  @font-face { font-family: "Rajdhani"; font-weight: 700; font-display: swap; src: local("Rajdhani Bold"), url(/fonts/rajdhani-700.woff2) format("woff2"); }
+  @font-face { font-family: "Cinzel"; font-weight: 400 900; font-display: swap; src: url(/fonts/cinzel.woff2) format("woff2"); }
+  @font-face { font-family: "Cinzel Decorative"; font-weight: 400; font-display: swap; src: url(/fonts/cinzel-decorative-400.woff2) format("woff2"); }
+  @font-face { font-family: "Cinzel Decorative"; font-weight: 700; font-display: swap; src: url(/fonts/cinzel-decorative-700.woff2) format("woff2"); }
+  @font-face { font-family: "Alegreya"; font-weight: 400 900; font-display: swap; src: url(/fonts/alegreya.woff2) format("woff2"); }
+  @font-face { font-family: "EB Garamond"; font-weight: 400 800; font-display: swap; src: url(/fonts/eb-garamond.woff2) format("woff2"); }
+  @font-face { font-family: "Marcellus"; font-weight: 400; font-display: swap; src: url(/fonts/marcellus-400.woff2) format("woff2"); }
+  @font-face { font-family: "Saira Stencil One"; font-weight: 400; font-display: swap; src: url(/fonts/saira-stencil-one-400.woff2) format("woff2"); }
+  @font-face { font-family: "Chakra Petch"; font-weight: 600; font-display: swap; src: url(/fonts/chakra-petch-600.woff2) format("woff2"); }
+  @font-face { font-family: "Chakra Petch"; font-weight: 700; font-display: swap; src: url(/fonts/chakra-petch-700.woff2) format("woff2"); }
+  @font-face { font-family: "Poppins"; font-weight: 400; font-display: swap; src: local("Poppins Regular"), url(/fonts/poppins-400.woff2) format("woff2"); }
+  @font-face { font-family: "Poppins"; font-weight: 600; font-display: swap; src: local("Poppins SemiBold"), url(/fonts/poppins-600.woff2) format("woff2"); }
+  @font-face { font-family: "Poppins"; font-weight: 700; font-display: swap; src: local("Poppins Bold"), url(/fonts/poppins-700.woff2) format("woff2"); }
+  @font-face { font-family: "Poppins"; font-weight: 700; font-style: italic; font-display: swap; src: local("Poppins Bold Italic"), url(/fonts/poppins-700-italic.woff2) format("woff2"); }
+
+  html[data-skin] {
+    color-scheme: dark;
+    /* defaults */
+    --bg-image: none;
+    --panel-bg: var(--panel);
+    --panel-2: color-mix(in srgb, var(--panel) 70%, var(--bg));
+    --panel-shadow: none;
+    --accent-2: var(--accent);
+    --chart-1: var(--accent); --chart-2: var(--accent-2); --chart-3: var(--warn);
+    --font-body: "Segoe UI", "Fira Sans", system-ui, sans-serif;
+    --font-head: var(--font-body); --font-num: var(--font-body);
+    --head-case: none; --head-spacing: .3px; --head-weight: 600;
+    --radius: 8px; --btn-radius: 6px;
+    --glow-pct: 0%;
+    --grid: color-mix(in srgb, var(--muted) 16%, var(--panel));
+    --axis: color-mix(in srgb, var(--muted) 40%, var(--panel));
+    /* onto the names the rest of the page uses */
+    --page: var(--bg);
+    --text-primary: var(--text); --text-secondary: var(--muted); --heading: var(--accent);
+    --edge: var(--panel-border); --edge-strong: var(--accent);
+    --series-1: var(--chart-1); --series-2: var(--chart-2); --series-3: var(--chart-3);
+    --warning: var(--warn); --serious: var(--warn); --critical: var(--bad);
+    --font: var(--font-body); --font-display: var(--font-head); --font-value: var(--font-num);
+    --deco: var(--accent); --gauge-fill: var(--panel);
+  }
+  html[data-skin] body { background: var(--bg-image), var(--bg); }
+  html[data-skin] .logo-a { stop-color: var(--accent); }
+  html[data-skin] .logo-b { stop-color: var(--accent-2); }
+  html[data-skin] .logo-dot { fill: var(--accent); }
+  html[data-skin] .brand polygon { fill: var(--panel); }
+  html[data-skin] .brand svg { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) var(--glow-pct), transparent)); }
+  html[data-skin] header h1 { font-family: var(--font-head); text-transform: var(--head-case); color: var(--text); }
+  html[data-skin] header h1 span { color: var(--accent); text-shadow: 0 0 12px color-mix(in srgb, var(--accent) var(--glow-pct), transparent); }
+  html[data-skin] .ranges button, html[data-skin] .conn, html[data-skin] .hdr-btn, html[data-skin] .theme-pick {
+    background-color: var(--panel); border-color: var(--panel-border); color: var(--muted); border-radius: var(--btn-radius);
+  }
+  html[data-skin] .theme-pick { color: var(--text); }
+  html[data-skin] select {   /* drawn by the page, not the system, so it takes the theme's colours */
+    -webkit-appearance: none; appearance: none; padding-right: 22px;
+    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position: calc(100% - 13px) 55%, calc(100% - 8px) 55%; background-size: 5px 5px; background-repeat: no-repeat;
+  }
+  html[data-skin] select option, html[data-skin] select optgroup { background: var(--panel); color: var(--text); }
+  html[data-skin] .theme-pick { height: var(--pick-h, auto); }        /* as tall as the system-drawn ones in */
+  html[data-skin] .alerts-panel select { height: var(--sound-h, auto); }   /* the original themes: see nativeSelectHeights() */
+  html[data-skin] .ranges button[aria-pressed="true"] {
+    color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+    box-shadow: 0 0 10px color-mix(in srgb, var(--accent) var(--glow-pct), transparent);
+  }
+  html[data-skin] .conn { border-color: color-mix(in srgb, var(--good) 60%, transparent); color: var(--text); }
+  html[data-skin] .conn.down { border-color: var(--critical); }
+  html[data-skin] .panel {
+    background: var(--panel-bg); border-color: var(--panel-border); border-radius: var(--radius); box-shadow: var(--panel-shadow);
+  }
+  html[data-skin] .panel::before, html[data-skin] .panel::after { display: none; }   /* a theme may bring its own */
+  html[data-skin] .tile .label, html[data-skin] .card h2, html[data-skin] .alerts-panel h2 {
+    font-family: var(--font-head); text-transform: var(--head-case); letter-spacing: var(--head-spacing); font-weight: var(--head-weight);
+  }
+  html[data-skin] .tile .value { font-family: var(--font-num); text-shadow: none; }
+  html[data-skin] .meter { background: color-mix(in srgb, var(--series-1) 14%, transparent); }
+  html[data-skin] .meter > div { background: var(--series-1); box-shadow: 0 0 8px color-mix(in srgb, var(--series-1) var(--glow-pct), transparent); }
+  html[data-skin] .meter.cpu { background: color-mix(in srgb, var(--series-2) 14%, transparent); }
+  html[data-skin] .meter.cpu > div { background: var(--series-2); box-shadow: 0 0 8px color-mix(in srgb, var(--series-2) var(--glow-pct), transparent); }
+  html[data-skin] .meter.warning { background: color-mix(in srgb, var(--warning) 18%, transparent); }
+  html[data-skin] .meter.warning > div { background: var(--warning); box-shadow: 0 0 8px color-mix(in srgb, var(--warning) var(--glow-pct), transparent); }
+  html[data-skin] .meter.critical { background: color-mix(in srgb, var(--critical) 20%, transparent); }
+  html[data-skin] .meter.critical > div { background: var(--critical); box-shadow: 0 0 8px color-mix(in srgb, var(--critical) var(--glow-pct), transparent); }
+  html[data-skin] #alert-banner { background: color-mix(in srgb, var(--warning) 8%, transparent); }
+  html[data-skin] #alert-banner.critical { background: color-mix(in srgb, var(--critical) 10%, transparent); box-shadow: 0 0 16px color-mix(in srgb, var(--critical) 35%, transparent); }
+  html[data-skin] #alert-banner.flash { animation-name: flash-skin; }
+  html[data-skin] .bubble, html[data-skin] .bubble::after { background: var(--panel-2); border-color: var(--accent); }
+  html[data-skin] .bubble { color: var(--text); box-shadow: 0 0 12px color-mix(in srgb, var(--accent) var(--glow-pct), transparent); }
+  html[data-skin] #companion-img { filter: none; }
+  html[data-skin] .companion.noart #companion-img { display: none; }
+  html[data-skin] .companion.noart .bubble { top: 50%; left: 50%; transform: translate(-50%, -50%); max-width: 80%; text-align: center; }
+  html[data-skin] .companion.noart .bubble::after { display: none; }
+  html[data-skin] .tip { background: var(--panel-2); border-color: var(--panel-border); box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+
+  /* ----- Standard */
+  html[data-theme="midnight"] {
+    --bg: #0F1115; --panel: #171A21; --panel-border: #262B36; --accent: #4C8DFF; --text: #E6E9EF; --muted: #8B93A3;
+    --good: #3FB96F; --warn: #E8B33C; --bad: #E5534B;
+    --chart-1: #4C8DFF; --chart-2: #B07CFF; --chart-3: #2EC4B6;
+  }
+  html[data-theme="daylight"] {
+    color-scheme: light;
+    --bg: #F4F5F7; --panel: #FFFFFF; --panel-border: #D9DDE3; --accent: #2563EB; --text: #1C1E21; --muted: #5C6470;
+    --good: #1F9D55; --warn: #D97706; --bad: #DC2626;
+    --chart-1: #2563EB; --chart-2: #9333EA; --chart-3: #0D9488;
+    --panel-2: #F4F5F7; --panel-shadow: 0 1px 3px rgba(16,24,40,.08), 0 1px 2px rgba(16,24,40,.05);
+    --grid: #EBEDF0; --axis: #C4C9D1;
+  }
+  html[data-theme="slate"] {
+    --bg: #101012; --panel: #17171A; --panel-border: #2A2A2F; --accent: #D4D4D8; --accent-2: #71717A; --text: #EDEDEF; --muted: #9C9CA3;
+    --good: #22C55E; --warn: #F59E0B; --bad: #EF4444;
+    --chart-1: #D4D4D8; --chart-2: #71717A; --chart-3: #A1A1AA;
+  }
+  html[data-theme="oled"] {
+    --bg: #000000; --panel: #0A0A0B; --panel-border: #1E1E22; --accent: #4C8DFF; --text: #E6E9EF; --muted: #7A8194;
+    --good: #3FB96F; --warn: #E8B33C; --bad: #E5534B;
+    --chart-1: #4C8DFF; --chart-2: #B07CFF; --chart-3: #2EC4B6;
+  }
+  html[data-theme="contrast"] {
+    --bg: #000000; --panel: #000000; --panel-border: #FFFFFF; --accent: #FFFF00; --text: #FFFFFF; --muted: #FFFFFF;
+    --good: #00FF00; --warn: #FFBF00; --bad: #FF0000;
+    --chart-1: #00FFFF; --chart-2: #FF00FF; --chart-3: #FFFF00;
+    --panel-2: #000000; --panel-shadow: inset 0 0 0 1px #FFFFFF;   /* with the 1px border: a 2px white edge */
+    --grid: #3A3A3A; --axis: #BBBBBB;
+  }
+  /* ----- Popular palettes (their published hex values) */
+  html[data-theme="catppuccin"] {
+    --bg: #1E1E2E; --panel: #313244; --panel-2: #181825; --panel-border: #45475A; --accent: #CBA6F7; --accent-2: #F5C2E7;
+    --text: #CDD6F4; --muted: #A6ADC8; --good: #A6E3A1; --warn: #F9E2AF; --bad: #F38BA8;
+    --chart-1: #89B4FA; --chart-2: #CBA6F7; --chart-3: #FAB387;
+    --grid: #3E4056; --axis: #585B70;
+  }
+  html[data-theme="tokyonight"] {
+    --bg: #1A1B26; --panel: #24283B; --panel-border: #2F354D; --accent: #7AA2F7; --accent-2: #BB9AF7;
+    --text: #C0CAF5; --muted: #565F89; --good: #9ECE6A; --warn: #E0AF68; --bad: #F7768E;
+    --chart-1: #7AA2F7; --chart-2: #BB9AF7; --chart-3: #7DCFFF; --gauge-arc: #7DCFFF;
+    --grid: #2C3150; --axis: #414868;
+  }
+  html[data-theme="nord"] {
+    --bg: #2E3440; --panel: #3B4252; --panel-border: #434C5E; --accent: #88C0D0; --accent-2: #B48EAD;
+    --text: #ECEFF4; --muted: #616E88; --good: #A3BE8C; --warn: #EBCB8B; --bad: #BF616A;
+    --chart-1: #88C0D0; --chart-2: #B48EAD; --chart-3: #D08770; --gauge-arc: #81A1C1;
+    --grid: #434C5E; --axis: #4C566A;
+  }
+  html[data-theme="nord"] .tile .sub, html[data-theme="nord"] .checks li, html[data-theme="nord"] .card .legend { color: #D8DEE9; }
+  html[data-theme="gruvbox"] {
+    --bg: #282828; --panel: #3C3836; --panel-border: #504945; --accent: #FE8019; --accent-2: #D3869B;
+    --text: #EBDBB2; --muted: #A89984; --good: #B8BB26; --warn: #FABD2F; --bad: #FB4934;
+    --chart-1: #83A598; --chart-2: #D3869B; --chart-3: #8EC07C; --gauge-arc: #FE8019;
+    --grid: #504945; --axis: #665C54;
+  }
+
+  /* ----- Franchise: LCARS */
+  html[data-theme="lcars"] {
+    --bg: #000000; --panel: #000000; --panel-2: #000000; --panel-border: #000000;
+    --accent: #FF9900; --accent-2: #9999CC; --text: #FFFFFF; --muted: #FFCC99;
+    --good: #99DD66; --warn: #FFCC33; --bad: #FF4444;
+    --chart-1: #FF9900; --chart-2: #9999FF; --chart-3: #CC99CC;
+    --gauge-gpu: #FFCC99; --gauge-cpu: #9999CC; --gauge-arc: #FF9900;
+    --font-body: "Arial Narrow", "Helvetica Neue", "Fira Sans Condensed", sans-serif; --font-head: var(--font-body);
+    --head-case: uppercase; --head-spacing: .12em; --head-weight: 400; --btn-radius: 999px;
+    --grid: #1F1A14; --axis: #4D3D2E;
+  }
+  html[data-theme="lcars"] header h1 { font-weight: 400; letter-spacing: .14em; }
+  html[data-theme="lcars"] .tile .value { font-weight: 400; }
+  html[data-theme="lcars"] .panel { --lc: #FF9900; --lc2: #9999CC; }
+  html[data-theme="lcars"] .tile:nth-child(4n+2), html[data-theme="lcars"] .charts .panel:nth-child(4n+2) { --lc: #FFCC99; --lc2: #FF9900; }
+  html[data-theme="lcars"] .tile:nth-child(4n+3), html[data-theme="lcars"] .charts .panel:nth-child(4n+3) { --lc: #9999CC; --lc2: #CC99CC; }
+  html[data-theme="lcars"] .tile:nth-child(4n), html[data-theme="lcars"] .charts .panel:nth-child(4n) { --lc: #CC99CC; --lc2: #9999FF; }
+  html[data-theme="lcars"] .alerts-panel { --lc: #9999FF; --lc2: #FF9900; }
+  html[data-theme="lcars"] .companion { --lc: #FFCC99; --lc2: #CC99CC; }
+  html[data-theme="lcars"] .panel::before {   /* the colour-block elbow down the left side */
+    display: block; top: 0; left: 0; bottom: 0; height: auto; width: 34%;
+    border: 0 solid var(--lc); border-width: 4px 0 0 8px; border-radius: 16px 0 0 10px;
+  }
+  html[data-theme="lcars"] .panel::after {
+    display: block; right: 10px; bottom: 0; width: 18%; height: 4px; border: 0; border-radius: 2px; background: var(--lc2);
+  }
+  html[data-theme="lcars"] .tile .label::before, html[data-theme="lcars"] .card h2::before, html[data-theme="lcars"] .alerts-panel h2::before {
+    content: ""; display: inline-block; width: 1.4em; height: .6em; margin-right: .45em; border-radius: 99px; background: var(--lc); vertical-align: .08em;
+  }
+  html[data-theme="lcars"] .ranges button, html[data-theme="lcars"] .hdr-btn, html[data-theme="lcars"] .theme-pick,
+  html[data-theme="lcars"] .alerts-panel select, html[data-theme="lcars"] .alerts-panel button {
+    background-color: #9999CC; border-color: #9999CC; color: #000000; text-transform: uppercase; letter-spacing: .06em; border-radius: 999px;
+  }
+  html[data-theme="lcars"] .alerts-panel select, html[data-theme="lcars"] .alerts-panel button { text-transform: none; letter-spacing: 0; }
+  html[data-theme="lcars"] .theme-pick, html[data-theme="lcars"] .alerts-panel select { background-color: #FFCC99; border-color: #FFCC99; }
+  html[data-theme="lcars"] .ranges button[aria-pressed="true"] { background-color: #FF9900; border-color: #FF9900; color: #000000; box-shadow: none; }
+  html[data-theme="lcars"] .conn { border-radius: 999px; text-transform: uppercase; letter-spacing: .06em; }
+  html[data-theme="lcars"] .bubble { border-width: 0 0 0 10px; border-radius: 0 20px 20px 0; text-transform: uppercase; letter-spacing: .08em; font-weight: 400; background: #000000; }
+  html[data-theme="lcars"] .bubble::after { display: none; }
+  html[data-theme="lcars"] .alerts-panel .small { color: #9999FF; }
+  html[data-theme="lcars"] .alerts-panel h2 { white-space: nowrap; letter-spacing: .06em; }
+  html[data-theme="lcars"] .alerts-panel h2::before { width: .9em; margin-right: .35em; }
+
+  /* ----- Franchise: Mass Effect, omni-tool */
+  html[data-theme="masseffect"] {
+    --bg: #0B0E13; --panel: #12161D; --panel-border: #232B38; --accent: #FF7A1A; --accent-2: #FFA53D;
+    --text: #E8ECF1; --muted: #8A94A3; --good: #4CD38A; --warn: #FFC94D; --bad: #FF4D4D;
+    --chart-1: #FF7A1A; --chart-2: #57C7E3; --chart-3: #FFA53D;
+    --gauge-gpu: #FF7A1A; --gauge-cpu: #FFA53D; --gauge-arc: #FF7A1A; --gauge-glow: #FF7A1A;
+    --font-head: "Rajdhani", "Segoe UI", sans-serif; --head-case: uppercase; --head-spacing: .08em; --head-weight: 600;
+    --radius: 2px; --btn-radius: 2px; --glow-pct: 30%; --line-glow: .15;
+    --bg-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='97' viewBox='0 0 56 97'%3E%3Cpath d='M28 0l28 16v32L28 64 0 48V16zM28 64v33M0 48l-28 16M56 48l28 16' fill='none' stroke='%23FF7A1A' stroke-opacity='.05'/%3E%3C/svg%3E"),
+                radial-gradient(ellipse at 50% 0%, rgba(255,122,26,.07), transparent 60%);
+  }
+  html[data-theme="masseffect"] .panel::before, html[data-theme="masseffect"] .panel::after { display: block; border-radius: 0; }
+  html[data-theme="masseffect"] .meter > div { background: linear-gradient(90deg, #FF7A1A, #FFA53D); }
+  html[data-theme="masseffect"] .meter.cpu > div { background: linear-gradient(90deg, #FFA53D, #FFD08A); }
+  html[data-theme="masseffect"] .meter.cpu { background: color-mix(in srgb, #FFA53D 14%, transparent); }
+  html[data-theme="masseffect"] .meter.warning > div { background: var(--warning); }
+  html[data-theme="masseffect"] .meter.critical > div { background: var(--critical); }
+
+  /* ----- Franchise: World of Warcraft, quest log */
+  html[data-theme="wow"] {
+    --bg: #0D0906; --panel: #1D1409; --panel-2: #241A10; --panel-border: #6B5518; --accent: #FFD100; --accent-2: #C8A040;
+    --text: #F5E6C8; --muted: #B8A67E; --good: #1EFF00; --warn: #FF8000; --bad: #E0392B;
+    --chart-1: #FFD100; --chart-2: #4FA3E0; --chart-3: #A335EE;
+    --gauge-gpu: #FFD100; --gauge-cpu: #C8A040; --gauge-arc: #FFD100; --gauge-fill: #2A0A0A; --gauge-fill-2: #8B1A1A;
+    --font-head: "Cinzel", "Times New Roman", serif; --font-body: "Alegreya", Georgia, serif;
+    --head-weight: 700; --radius: 4px; --btn-radius: 3px;
+    --panel-bg: linear-gradient(180deg, #241A10, #1D1409);
+    --panel-shadow: inset 0 0 0 1px #000000, inset 0 0 0 2px rgba(200,160,64,.22);
+    --core-radius: 0; --core-edge: #6B5518;
+    --grid: #2E2414; --axis: #6B5518;
+  }
+  html[data-theme="wow"] .ranges button[aria-pressed="true"] { border-color: #FFD100; background-color: #3A2A0E; }
+  html[data-theme="wow"] .bubble { border-color: #6B5518; border-width: 2px; }
+
+  /* ----- Franchise: Final Fantasy XIV, aether */
+  html[data-theme="ffxiv"] {
+    --bg: #0A0E1A; --panel: #141B2E; --panel-border: #C9A86A; --accent: #6EC6FF; --accent-2: #C9A86A;
+    --text: #EDEFF5; --muted: #93A0BC; --good: #7EE0A0; --warn: #F2C55C; --bad: #FF5C6C;
+    --chart-1: #6EC6FF; --chart-2: #C9A86A; --chart-3: #9FE8FF;
+    --gauge-gpu: #9FE8FF; --gauge-cpu: #C9A86A; --gauge-arc: #6EC6FF; --gauge-glow: #6EC6FF; --gauge-fill: #0E1424; --gauge-fill-2: #1B2C4D;
+    --font-head: "Marcellus", Georgia, serif; --head-weight: 400; --head-spacing: .06em; --radius: 6px;
+    --glow-pct: 35%; --line-glow: .2;
+    --panel-bg: rgba(20,27,46,.82);
+    --bg-image: radial-gradient(ellipse at 70% 10%, rgba(110,198,255,.12), transparent 55%), radial-gradient(ellipse at 10% 100%, rgba(201,168,106,.07), transparent 50%);
+    --grid: #1E2840; --axis: #3A4A6A;
+  }
+  html[data-theme="ffxiv"] .panel { border-color: rgba(201,168,106,.55); }
+  html[data-theme="ffxiv"] .card h2, html[data-theme="ffxiv"] header h1 { color: #F4E9D2; }
+
+  /* ----- Game: Counter-Strike, tactical */
+  html[data-theme="cs"] {
+    --bg: #101312; --panel: #1B201C; --panel-border: #333A33; --accent: #F59A23; --accent-2: #C8B088;
+    --text: #E5E7E0; --muted: #9AA294; --good: #8BC34A; --warn: #F5C623; --bad: #E5484D;
+    --chart-1: #F59A23; --chart-2: #C8B088; --chart-3: #8F9868;
+    --gauge-gpu: #F59A23; --gauge-cpu: #C8B088; --gauge-arc: #F59A23;
+    --font-head: "Saira Stencil One", "Arial Black", sans-serif; --font-body: "Rajdhani", "Segoe UI", sans-serif;
+    --head-weight: 400; --head-spacing: .05em; --head-case: uppercase; --radius: 2px; --btn-radius: 2px;
+    --grid: #252B26; --axis: #4A524A; --deco: #6B7250;
+  }
+  html[data-theme="cs"] .tile .value { font-weight: 700; }
+  html[data-theme="cs"] .panel::after {   /* crosshair in the header corner */
+    display: block; top: 5px; right: 5px; bottom: auto; left: auto; width: 11px; height: 11px; border: 0; border-radius: 0; opacity: .85;
+    background: linear-gradient(#F59A23, #F59A23) center / 100% 1.5px no-repeat, linear-gradient(#F59A23, #F59A23) center / 1.5px 100% no-repeat;
+  }
+  html[data-theme="cs"] .panel::before { display: block; width: 9px; height: 9px; border-color: #6B7250; border-radius: 0; }
+
+  /* ----- Game: V Rising, nocturnal */
+  html[data-theme="vrising"] {
+    --bg: #070507; --panel: #120A0E; --panel-border: #3A1420; --accent: #C8102E; --accent-2: #C9CCD6;
+    --text: #E8DDE0; --muted: #9A8A90; --good: #7FBF7F; --warn: #E0A040; --bad: #FF2A45;
+    --chart-1: #E0213F; --chart-2: #C9CCD6; --chart-3: #9A7FB5;
+    --gauge-gpu: #E0213F; --gauge-cpu: #C9CCD6; --gauge-arc: #C8102E; --gauge-glow: #8E0E1F; --gauge-fill: #120A0E; --gauge-fill-2: #3A3640;
+    --font-head: "Cinzel Decorative", "Cinzel", serif; --font-body: "EB Garamond", Georgia, serif;
+    --head-weight: 700; --radius: 3px; --btn-radius: 2px;
+    --bg-image: radial-gradient(ellipse at 80% 0%, rgba(201,204,214,.06), transparent 45%);
+    --grid: #22131A; --axis: #4A2430; --deco: #8E0E1F;
+  }
+  html[data-theme="vrising"] .panel { outline: 1px solid #3A1420; outline-offset: -5px; }
+  html[data-theme="vrising"] .tile .label, html[data-theme="vrising"] .alerts-panel h2 { color: #E33A55; }
+  html[data-theme="vrising"] .tile .value { font-weight: 600; }
+
+  /* ----- Game: Cyberpunk 2077, Night City */
+  html[data-theme="cyberpunk"] {
+    --bg: #0A0A0C; --panel: #111114; --panel-border: #2A2A2E; --accent: #FCEE0A; --accent-2: #00E5FF;
+    --text: #FFFFFF; --muted: #A0A0A8; --good: #3DFFA2; --warn: #FF9F1C; --bad: #FF003C;
+    --chart-1: #FCEE0A; --chart-2: #00E5FF; --chart-3: #FF5EC4;
+    --font-head: "Chakra Petch", "Segoe UI", sans-serif; --font-body: "Rajdhani", "Segoe UI", sans-serif; --font-num: "Chakra Petch", sans-serif;
+    --head-weight: 700; --head-case: uppercase; --head-spacing: .06em; --radius: 0; --btn-radius: 0;
+    --glow-pct: 25%; --line-glow: .15; --grid: #1D1D22; --axis: #3A3A42;
+  }
+  html[data-theme="cyberpunk"] .panel { clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px)); }
+  html[data-theme="cyberpunk"] .panel::before { display: block; top: 0; left: 0; width: 28%; height: 2px; border: 0; border-radius: 0; background: #FCEE0A; }
+  html[data-theme="cyberpunk"] .panel::after { display: block; bottom: 0; right: 16px; width: 10%; height: 2px; border: 0; border-radius: 0; background: #00E5FF; }
+  html[data-theme="cyberpunk"] .bubble { clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%); }
+  html[data-theme="cyberpunk"] .bubble::after { display: none; }
+
+  /* ----- Game: GTA 6, Vice City */
+  html[data-theme="vicecity"] {
+    --bg: #0D0618; --panel: #170A2E; --panel-border: #3B1560; --accent: #FF2E88; --accent-2: #FF8A3D;
+    --text: #FFF4EC; --muted: #C9A8D8; --good: #3DF5A0; --warn: #FFC23D; --bad: #FF3B5C;
+    --chart-1: #FF2E88; --chart-2: #19E3D2; --chart-3: #FF8A3D;
+    --gauge-gpu: #FF2E88; --gauge-cpu: #19E3D2; --gauge-arc: #FF2E88; --gauge-arc-2: #FF8A3D; --gauge-glow: #FF2E88;
+    --font-body: "Poppins", "Segoe UI", sans-serif; --font-head: var(--font-body);
+    --head-weight: 700; --radius: 10px; --btn-radius: 999px; --glow-pct: 40%; --line-glow: .22;
+    --bg-image: linear-gradient(180deg, rgba(123,47,247,.16), transparent 45%), radial-gradient(ellipse at 50% 120%, rgba(255,46,136,.18), transparent 55%);
+    --grid: #26123F; --axis: #4A2370; --deco: #7B2FF7;
+  }
+  html[data-theme="vicecity"] .tile .label, html[data-theme="vicecity"] .card h2, html[data-theme="vicecity"] .alerts-panel h2, html[data-theme="vicecity"] header h1 {
+    font-style: italic; text-shadow: 0 0 10px rgba(255,46,136,.55);
+  }
+  html[data-theme="vicecity"] .card h2 { color: #FFD9EA; }
+
+  /* ----- Crew: one signature colour each; her art bottom right (static/themes/<id>.webp) */
+  html[data-theme="crimson"] {
+    --bg: #0C0508; --panel: #170A10; --panel-border: #3A1420; --accent: #E01A3C; --accent-2: #D9A441;
+    --text: #F3E6EA; --muted: #A88C95; --good: #5FD38D; --warn: #F2B84B; --bad: #FF4D5E;
+    --chart-1: #E01A3C; --chart-2: #D9A441; --chart-3: #F2A7B5; --deco: #7A0E22;
+    --radius: 12px; --btn-radius: 8px; --glow-pct: 25%; --line-glow: .12; --grid: #26121A; --axis: #4A2230;
+  }
+  html[data-theme="teal"] {
+    --bg: #04100E; --panel: #081A17; --panel-border: #123A33; --accent: #1FD6B5; --accent-2: #9FF5DF;
+    --text: #E4F7F2; --muted: #84A8A0; --good: #5FE08D; --warn: #F2C14B; --bad: #FF5D6C;
+    --chart-1: #1FD6B5; --chart-2: #9FF5DF; --chart-3: #5B8CFF;
+    --radius: 12px; --btn-radius: 8px; --glow-pct: 25%; --line-glow: .12; --grid: #0F2A25; --axis: #1E4A42;
+  }
+  html[data-theme="gold"] {
+    --bg: #0E0A03; --panel: #1A1407; --panel-border: #3D2E0E; --accent: #FFB627; --accent-2: #FFD166;
+    --text: #FFF4DC; --muted: #B5A27A; --good: #6FD36F; --warn: #FF8C42; --bad: #FF4D4D;
+    --chart-1: #FFB627; --chart-2: #F08A4B; --chart-3: #FFE8A3;
+    --radius: 12px; --btn-radius: 8px; --glow-pct: 25%; --line-glow: .12; --grid: #2A200C; --axis: #4D3C17;
+  }
+  html[data-theme="violet"] {
+    --bg: #0A0616; --panel: #140B28; --panel-border: #2E1D57; --accent: #8B5CF6; --accent-2: #C4B5FD;
+    --text: #EEEAFB; --muted: #9D93BC; --good: #5FD39A; --warn: #F2C14B; --bad: #FF5D7A;
+    --chart-1: #8B5CF6; --chart-2: #C4B5FD; --chart-3: #F0ABFC;
+    --radius: 12px; --btn-radius: 8px; --glow-pct: 25%; --line-glow: .12; --grid: #1F1538; --axis: #3A2A66;
+  }
+  html[data-theme="ice"] {
+    --bg: #050B14; --panel: #0A1626; --panel-border: #17304D; --accent: #7DD3FC; --accent-2: #EAF6FF;
+    --text: #EAF6FF; --muted: #86A0BA; --good: #5FE0A0; --warn: #F5C24B; --bad: #FF5D6C;
+    --chart-1: #7DD3FC; --chart-2: #EAF6FF; --chart-3: #A5B4FC;
+    --radius: 12px; --btn-radius: 8px; --glow-pct: 25%; --line-glow: .12; --grid: #10233A; --axis: #24405F;
+  }
 
   @media (max-height: 650px), (max-width: 1000px) {
     body { height: auto; overflow: auto; }
@@ -275,10 +653,14 @@
   @media (max-width: 600px) {   /* phone: header wraps instead of running off-screen */
     header { padding: 10px 12px 4px; }
     #title-sub { display: none; }
+    html[data-skin] .brand { flex: initial; }
+    html[data-skin] header h1, html[data-skin] #hw { white-space: normal; }
     .hdr-right { justify-items: start; width: 100%; }
     .hdr-right .muted { text-align: left; }
     .controls, .ranges { flex-wrap: wrap; }
     .ranges button { padding-left: 8px; padding-right: 8px; }
+    html[data-skin] .tile .label { letter-spacing: 0; }
+    html[data-theme="lcars"] .tile .label::before { width: .9em; margin-right: .3em; }
   }
 </style>
 </head>
@@ -296,19 +678,21 @@
       <path d="M32 10v10M32 44v10M13 21l9 5M42 38l9 5M13 43l9-5M42 26l9-5" stroke="url(#lg-logo)" stroke-width="3" stroke-linecap="round"/>
     </svg>
     <div>
-      <h1>PC MONITOR <span id="title-sub">// TELEMETRY OVERLAY</span></h1>
+      <h1>PC MONITOR <span id="title-sub">// TELEMETRY OVERLAY</span><small id="app-ver"></small></h1>
       <div class="muted" id="hw">…</div>
     </div>
   </div>
+  <div id="brand-probe" aria-hidden="true"><div class="h1">PC MONITOR <span>// TELEMETRY OVERLAY</span><small></small></div><div class="hw"></div></div>
   <span class="spacer"></span>
   <div class="hdr-right">
     <div class="muted"><span id="session"></span><br><span id="overhead" title="CPU % is of one core">Dashboard backend: …</span></div>
     <div class="controls">
       <label class="muted" for="theme-select">Theme</label>
-      <select class="theme-pick" id="theme-select" title="Change the look">
-        <option value="hud">Neon HUD</option>
-        <option value="hyperspace">Hyperspace</option>
-      </select>
+      <span class="theme-row">
+        <button class="hdr-btn theme-step" id="theme-prev" title="Previous theme" aria-label="Previous theme">‹</button>
+        <select class="theme-pick" id="theme-select" title="Change the look"></select>
+        <button class="hdr-btn theme-step" id="theme-next" title="Next theme" aria-label="Next theme">›</button>
+      </span>
       <div class="ranges" role="group" aria-label="Time range">
         <button data-range="300" aria-pressed="true">5 min</button>
         <button data-range="900" aria-pressed="false">15 min</button>
@@ -420,7 +804,7 @@
         <rect x="486" y="102" width="14" height="20" rx="3" fill="#3a3f46"/>
         <rect x="489" y="106" width="8" height="6" rx="1" fill="var(--droid-eye)"/>
       </svg>
-      <img id="companion-img" src="/companion" alt="" onerror="this.remove(); $('companion').classList.add('noimg'); fitLayout()">
+      <img id="companion-img" alt="">
     </div>
   </section>
 
@@ -447,9 +831,24 @@ function loadColors() {
     good: css("--good"), warning: css("--warning"), serious: css("--serious"), critical: css("--critical"),
     font: css("--font-value"), deco: css("--deco"), gaugeFill: css("--gauge-fill"),
   });
+  // details a theme-pack theme may set (see the theme pack CSS); Neon HUD and Hyperspace use the defaults
+  const skin = "skin" in document.documentElement.dataset;
+  Object.assign(C, {
+    gaugeGpu: css("--gauge-gpu") || C.s1, gaugeCpu: css("--gauge-cpu") || C.s2, gaugeArc: css("--gauge-arc") || C.s1,
+    gaugeArc2: css("--gauge-arc-2"), gaugeGlow: css("--gauge-glow"), gaugeFill2: css("--gauge-fill-2"),
+    lineGlow: skin ? +(css("--line-glow") || 0) : .2,
+    coreRadius: +(css("--core-radius") || 4), coreEdge: css("--core-edge"),
+  });
+  if (!isHex(C.grid)) C.grid = mixHex(C.panel, C.text2, .16);   // the canvas needs plain colours
+  if (!isHex(C.axis)) C.axis = mixHex(C.panel, C.text2, .4);
 }
-loadColors();
+const isHex = v => /^#[0-9a-f]{6}$/i.test(v);
+const mixHex = (a, b, t) => "#" + [16, 8, 0].map(k => {
+  const x = parseInt(a.slice(1), 16) >> k & 255, y = parseInt(b.slice(1), 16) >> k & 255;
+  return Math.round(x + (y - x) * t).toString(16).padStart(2, "0");
+}).join("");
 const hexA = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+loadColors();
 const $ = id => document.getElementById(id);
 const fmtTime = t => new Date(t * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"});
 const fmtHM = t => new Date(t * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
@@ -629,10 +1028,26 @@ function buildGauge() {
       G.segs[key].push(el("line", {x1: x0, y1: y0, x2: x1, y2: y1, "stroke-width": 7}));
     }
   }
-  // power ring
-  el("circle", {cx: G.cx, cy: G.cy, r: 108, fill: C.gaugeFill, stroke: hexA(C.s1, .14), "stroke-width": 12});
-  G.power = el("circle", {cx: G.cx, cy: G.cy, r: 108, fill: "none", stroke: C.s1, "stroke-width": 12,
-    pathLength: 100, "stroke-dasharray": "0 100", transform: `rotate(-90 ${G.cx} ${G.cy})`, "stroke-linecap": "butt"});
+  // power ring (a theme may give it a gradient, a glow, or a shaded centre)
+  let fill = C.gaugeFill, arc = C.gaugeArc;
+  if (C.gaugeFill2 || C.gaugeArc2) {
+    const defs = el("defs", {});
+    if (C.gaugeFill2) {
+      const g = el("radialGradient", {id: "g-core"}, defs);
+      el("stop", {offset: 0, "stop-color": C.gaugeFill2}, g); el("stop", {offset: 1, "stop-color": C.gaugeFill}, g);
+      fill = "url(#g-core)";
+    }
+    if (C.gaugeArc2) {
+      const g = el("linearGradient", {id: "g-arc", x1: 0, y1: 0, x2: 1, y2: 1}, defs);
+      el("stop", {offset: 0, "stop-color": C.gaugeArc}, g); el("stop", {offset: 1, "stop-color": C.gaugeArc2}, g);
+      arc = "url(#g-arc)";
+    }
+  }
+  el("circle", {cx: G.cx, cy: G.cy, r: 108, fill, stroke: hexA(C.gaugeArc, .14), "stroke-width": 12});
+  const ring = {cx: G.cx, cy: G.cy, r: 108, fill: "none", pathLength: 100, "stroke-dasharray": "0 100",
+    transform: `rotate(-90 ${G.cx} ${G.cy})`, "stroke-linecap": "butt"};
+  G.glow = C.gaugeGlow ? el("circle", {...ring, stroke: hexA(C.gaugeGlow, .22), "stroke-width": 26}) : null;
+  G.power = el("circle", {...ring, stroke: arc, "stroke-width": 12});
   el("circle", {cx: G.cx, cy: G.cy, r: 92, fill: "none", stroke: hexA(C.deco, .25), "stroke-width": 1});
   // texts
   G.gpuT = el("text", {x: G.cx, y: G.cy - 121, "text-anchor": "middle", class: "hd"}, null, "GPU – °C");
@@ -661,12 +1076,13 @@ function paintSegs(segs, v, lim, color) {
 }
 function renderGauge(s) {
   const g = s.gpu || {}, c = s.cpu, gm = s.game || {};
-  paintSegs(G.segs.gpu, g.temp, LIMITS.gpuTemp, C.s1);
-  paintSegs(G.segs.cpu, c.temp, LIMITS.cpuTemp, C.s2);
+  paintSegs(G.segs.gpu, g.temp, LIMITS.gpuTemp, C.gaugeGpu);
+  paintSegs(G.segs.cpu, c.temp, LIMITS.cpuTemp, C.gaugeCpu);
   G.gpuT.textContent = `GPU ${num(g.temp)} °C`;
   G.cpuT.textContent = `CPU ${num(c.temp)} °C`;
   const pp = Math.min(100, gpuPowerPct(g) || 0);
   G.power.setAttribute("stroke-dasharray", `${pp} 100`);
+  G.glow?.setAttribute("stroke-dasharray", `${pp} 100`);
   G.pow.textContent = g.power_limit_w ? `PWR ${num(g.power_w)} / ${num(g.power_limit_w)} W` : `PWR ${num(g.power_w)} W`;
   if (gm.active) {
     G.game.textContent = `FPS // ${gm.game}`.slice(0, 22);
@@ -756,10 +1172,11 @@ function renderStatus(s) {
     checks.push(["GPU limiters", lim.some(r => r.startsWith("Thermal")) ? "warning" : "good", lim.length ? lim.join(", ") : "None"]);
   const al = s.alerts || {active: [], log: []};
   const top = al.active[0];
+  const th = theme(), line = th.line || "All systems stable.";
   let msg;
-  if (top) msg = `${top.level === "critical" ? "■" : "▲"} ${top.msg}. Check it, senpai!`;
-  else if (gm.active) msg = `✓ All systems stable! Tracking ${gm.game} at ${num(gm.fps)} FPS.`;
-  else msg = "✓ All systems stable, senpai!";
+  if (top) msg = `${top.level === "critical" ? "■" : "▲"} ${top.msg}.${th.nudge || ""}`;
+  else if (gm.active) msg = `✓ ${th.busy || line} Tracking ${gm.game} at ${num(gm.fps)} FPS.`;
+  else msg = `✓ ${line}`;
   $("bubble").textContent = msg;
   const dr = $("droids");
   dr.style.setProperty("--droid-eye", top ? LVL_COLOR[top.level] : C.s1);
@@ -889,7 +1306,7 @@ class LineChart {
       }
       for (const pts of segs) {
         ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
-        ctx.strokeStyle = hexA(C[s.color], .2); ctx.lineWidth = 6; ctx.stroke();
+        if (C.lineGlow) { ctx.strokeStyle = hexA(C[s.color], C.lineGlow); ctx.lineWidth = 6; ctx.stroke(); }
         ctx.strokeStyle = C[s.color]; ctx.lineWidth = 2; ctx.stroke();
         if (o.area) {
           ctx.lineTo(pts.at(-1)[0], Y(yMin)); ctx.lineTo(pts[0][0], Y(yMin)); ctx.closePath();
@@ -1025,9 +1442,9 @@ function drawCores() {
     const x = P.l + i * band + (band - bw) / 2, v = c.per_core[i], hot = i === busiest;
     const col = hot ? C.s2 : C.s1;
     cores.slots.push({a: P.l + i * band, b: P.l + (i + 1) * band});
-    ctx.beginPath(); ctx.roundRect(x + .5, P.t + .5, bw - 1, ph - 1, 4);
+    ctx.beginPath(); ctx.roundRect(x + .5, P.t + .5, bw - 1, ph - 1, C.coreRadius);
     ctx.fillStyle = hexA(col, hot ? .08 : .03); ctx.fill();
-    ctx.strokeStyle = hexA(col, hot ? .9 : .35); ctx.lineWidth = hot ? 1.5 : 1; ctx.stroke();
+    ctx.strokeStyle = C.coreEdge && !hot ? C.coreEdge : hexA(col, hot ? .9 : .35); ctx.lineWidth = hot ? 1.5 : 1; ctx.stroke();
     const lit = Math.round(v / 100 * nseg);
     for (let k = 0; k < nseg; k++) {
       const y = P.t + ph - 4 - (k + 1) * (segH + gap) + gap;
@@ -1171,19 +1588,130 @@ document.querySelectorAll(".ranges button").forEach(b => b.addEventListener("cli
 }));
 
 // gauge and companion keep their shape, so their width follows the height of their row
+function brandWidth() {   // see #brand-probe
+  const probe = $("brand-probe"), logo = document.querySelector(".brand svg");
+  probe.querySelector("small").textContent = $("app-ver").textContent;
+  probe.querySelector(".hw").textContent = $("hw").textContent;
+  document.documentElement.style.setProperty("--brand-w", logo.getBoundingClientRect().width + 14 + probe.getBoundingClientRect().width + "px");
+}
 function fitLayout() {
+  brandWidth();
   const hero = document.querySelector(".hero"), bottom = document.querySelector(".bottom");
   const gw = document.querySelector(".gauge-wrap"), comp = $("companion");
   if (matchMedia("(max-height: 650px), (max-width: 1000px)").matches) { gw.style.width = comp.style.width = ""; return; }
   gw.style.width = Math.min(hero.clientHeight * 600 / 440, hero.clientWidth * 0.42) + "px";
-  const art = document.documentElement.dataset.theme === "hyperspace" || !comp.classList.contains("noimg");
+  const art = document.documentElement.dataset.theme === "hyperspace" || "skin" in document.documentElement.dataset
+    || !comp.classList.contains("noimg");   // theme pack: the same size with or without art
   comp.style.width = !art ? ""
     : Math.max(300, Math.min(bottom.clientHeight * 848 / 362, bottom.clientWidth * 0.42)) + "px";
 }
 new ResizeObserver(fitLayout).observe(document.querySelector("main"));
+document.fonts.ready.then(brandWidth);
 
 // ------------------------------------------------------------------ themes
-const THEME_TITLES = {hud: "// TELEMETRY OVERLAY", hyperspace: "// FLIGHT DECK TELEMETRY"};
+// Every theme in the picker. title: after "PC MONITOR"; art: it has a picture in static/themes/,
+// <id>.webp, <id>.png or <id>.svg, the first one found (optional: without any the theme works, just
+// with no picture); line: the status panel's text when all is well. skin: false for the two original themes; the others are theme-pack skins (CSS variables).
+const THEMES = [
+  {id: "hud", name: "Neon HUD", group: "Originals", skin: false, title: "// TELEMETRY OVERLAY",
+   line: "All systems stable, senpai!", busy: "All systems stable!", nudge: " Check it, senpai!"},
+  {id: "hyperspace", name: "Hyperspace", group: "Originals", skin: false, title: "// FLIGHT DECK TELEMETRY"},
+  {id: "midnight", name: "Midnight", group: "Standard"},
+  {id: "daylight", name: "Daylight", group: "Standard"},
+  {id: "slate", name: "Slate Mono", group: "Standard"},
+  {id: "oled", name: "OLED Black", group: "Standard"},
+  {id: "contrast", name: "High Contrast", group: "Standard"},
+  {id: "catppuccin", name: "Catppuccin Mocha", group: "Popular palettes"},
+  {id: "tokyonight", name: "Tokyo Night", group: "Popular palettes"},
+  {id: "nord", name: "Nord", group: "Popular palettes"},
+  {id: "gruvbox", name: "Gruvbox Dark", group: "Popular palettes"},
+  {id: "lcars", name: "LCARS", group: "Franchise", title: "// LCARS DIAGNOSTICS", art: true, line: "ALL SYSTEMS NOMINAL."},
+  {id: "masseffect", name: "Mass Effect", group: "Franchise", title: "// OMNI-TOOL DIAGNOSTICS", art: true,
+   line: "Diagnostics complete. All decks report ready."},
+  {id: "wow", name: "WoW Quest Log", group: "Franchise", title: "// QUEST LOG", art: true, line: "Quest complete: all systems stable."},
+  {id: "ffxiv", name: "FFXIV Aether", group: "Franchise", title: "// AETHER READINGS", art: true,
+   line: "The crystal glows steady. All is well."},
+  {id: "cs", name: "Counter-Strike", group: "Games", title: "// TACTICAL READOUT", art: true, line: "Area clear. Holding position."},
+  {id: "vrising", name: "V Rising", group: "Games", title: "// NOCTURNAL WATCH", art: true,
+   line: "The night is calm. The castle endures."},
+  {id: "cyberpunk", name: "Cyberpunk 2077", group: "Games", title: "// NIGHT CITY", art: true,
+   line: "Preem temps, choom. Nothing's flatlining."},
+  {id: "vicecity", name: "GTA 6 Vice City", group: "Games", title: "// VICE CITY", art: true,
+   line: "Welcome to Vice City. Running smooth."},
+  {id: "crimson", name: "Crimson Commander", group: "Crew", title: "// COMMAND DECK", art: true, line: "All systems stable, Commander."},
+  {id: "teal", name: "Teal Engineer", group: "Crew", title: "// ENGINEERING", art: true, line: "Temperatures nominal. All quiet."},
+  {id: "gold", name: "Gold Mechanic", group: "Crew", title: "// GARAGE", art: true, line: "Running great! No worries!"},
+  {id: "violet", name: "Violet Analyst", group: "Crew", title: "// ANALYSIS", art: true, line: "Analysis complete. Optimal."},
+  {id: "ice", name: "Ice Blue Captain", group: "Crew", title: "// BRIDGE", art: true, line: "Steady as she goes. All clear."},
+];
+const THEME_BY_ID = Object.fromEntries(THEMES.map(t => [t.id, t]));
+const theme = () => THEME_BY_ID[document.documentElement.dataset.theme] || THEME_BY_ID.hud;
+{
+  let group = null;
+  for (const t of THEMES) {
+    if (group?.label !== t.group) $("theme-select").append(group = Object.assign(document.createElement("optgroup"), {label: t.group}));
+    group.append(new Option(t.name, t.id));
+  }
+}
+
+// the picture in the status panel: Neon HUD's companion, or the theme's art. Missing art is fine.
+// A theme may have more than one look: <id>.webp, then <id>-2.webp, <id>-3.webp... Clicking the
+// picture shows the next one; each theme remembers its choice.
+const artImg = $("companion-img");
+const ART_TYPES = ["webp", "png", "svg"];   // the first of these found is used
+const art = {th: null, look: 1, type: 0, next: null};   // what is showing, and what a click shows
+const lookKey = th => "pcmon.look." + th.id;
+const artUrl = (th, look, type) => `/themes/${th.id}${look > 1 ? "-" + look : ""}.${ART_TYPES[type]}`;
+function findLook(th, look, done, type = 0) {   // calls done(true) if that look has a file
+  if (type >= ART_TYPES.length) return done(false);
+  const probe = new Image();
+  probe.onload = () => done(true);
+  probe.onerror = () => findLook(th, look, done, type + 1);
+  probe.src = artUrl(th, look, type);
+}
+function setClickable(on) {
+  artImg.style.cursor = on ? "pointer" : "";
+  artImg.title = on ? "Click to change her look" : "";
+}
+artImg.addEventListener("load", () => {
+  artImg.hidden = false; $("companion").classList.remove("noimg", "noart"); fitLayout();
+  const th = art.th;
+  if (!th) return;
+  art.next = null; setClickable(false);
+  findLook(th, art.look + 1, found => {   // is there another look to click to?
+    if (art.th !== th) return;
+    art.next = found ? art.look + 1 : art.look > 1 ? 1 : null;
+    setClickable(art.next != null);
+  });
+});
+artImg.addEventListener("error", () => {
+  const th = art.th;
+  if (th && ++art.type < ART_TYPES.length) { artImg.src = artUrl(th, art.look, art.type); return; }
+  if (th && art.look > 1) { localStorage.removeItem(lookKey(th)); art.look = 1; art.type = 0; artImg.src = artUrl(th, 1, 0); return; }
+  artImg.hidden = true; setClickable(false);
+  $("companion").classList.add(theme().skin === false ? "noimg" : "noart");
+  fitLayout();
+});
+artImg.addEventListener("click", () => {
+  if (!art.th || art.next == null) return;
+  art.look = art.next; art.type = 0;
+  if (art.look > 1) localStorage.setItem(lookKey(art.th), art.look); else localStorage.removeItem(lookKey(art.th));
+  artImg.src = artUrl(art.th, art.look, 0);
+});
+function showArt(th) {
+  if (th.skin === false) {   // Neon HUD and Hyperspace: the companion picture, as always
+    art.th = null; setClickable(false);
+    if (artImg.getAttribute("src") === "/companion") return;
+    $("companion").classList.remove("noimg", "noart");
+    artImg.src = "/companion";
+    return;
+  }
+  $("companion").classList.remove("noimg", "noart");
+  art.th = th.art ? th : null; art.next = null; setClickable(false);
+  if (!th.art) { artImg.removeAttribute("src"); artImg.hidden = true; $("companion").classList.add("noart"); return; }
+  art.look = +localStorage.getItem(lookKey(th)) || 1; art.type = 0;
+  artImg.src = artUrl(th, art.look, 0);
+}
 function drawStars() {   // drawn once per resize, never animated
   const cv = $("stars");
   if (document.documentElement.dataset.theme !== "hyperspace") return;
@@ -1204,12 +1732,31 @@ function drawStars() {   // drawn once per resize, never animated
 }
 addEventListener("resize", () => { clearTimeout(drawStars.t); drawStars.t = setTimeout(drawStars, 150); });
 
+// The theme pack draws its own drop-down lists; the original themes use the system's, whose height
+// depends on the system (taller on Linux). Measure those once, so every theme's header and Alerts
+// panel stay exactly as tall as in the original themes.
+function nativeSelectHeights() {
+  for (const [id, v] of [["theme-select", "--pick-h"], ["sound-mode", "--sound-h"]]) {
+    const probe = $(id).cloneNode(false);
+    probe.removeAttribute("id");
+    probe.style.cssText = "-webkit-appearance: auto; appearance: auto; position: absolute; visibility: hidden; height: auto;"
+      + "font-family: 'Fira Sans Condensed', 'Fira Sans', system-ui, sans-serif; padding-right: 8px";
+    probe.append(new Option("Xy"));
+    $(id).after(probe);
+    document.documentElement.style.setProperty(v, probe.offsetHeight + "px");
+    probe.remove();
+  }
+}
+nativeSelectHeights();
+
 function applyTheme(name) {
-  if (!THEME_TITLES[name]) name = "hud";
-  document.documentElement.dataset.theme = name;
-  localStorage.setItem("pcmon.theme", name);
-  $("theme-select").value = name;
-  $("title-sub").textContent = THEME_TITLES[name];
+  const th = THEME_BY_ID[name] || THEME_BY_ID.hud, root = document.documentElement.dataset;
+  root.theme = th.id;
+  if (th.skin === false) delete root.skin; else root.skin = "";
+  localStorage.setItem("pcmon.theme", th.id);
+  $("theme-select").value = th.id;
+  $("title-sub").textContent = th.title || "";
+  showArt(th);
   loadColors(); loadLevelColors();
   buildGauge();
   if (STATIC) {
@@ -1221,6 +1768,12 @@ function applyTheme(name) {
   if (latest) renderAll(latest); else drawAll();
 }
 $("theme-select").addEventListener("change", e => applyTheme(e.target.value));
+function stepTheme(by) {   // the < > buttons: the next theme in the picker's order, wrapping round
+  const i = THEMES.findIndex(t => t.id === theme().id);
+  applyTheme(THEMES[(i + by + THEMES.length) % THEMES.length].id);
+}
+$("theme-prev").addEventListener("click", () => stepTheme(-1));
+$("theme-next").addEventListener("click", () => stepTheme(1));
 // short names for the gauge: "RTX 3080", "RX 7900 XTX", "7800X3D", "i7-12700K"
 const shortGpu = n => {
   const sh = (n || "").replace(/^(NVIDIA (GeForce )?|AMD (Radeon(\(TM\))? )?)/, "");
@@ -1232,8 +1785,10 @@ const shortCpu = n => /^AMD Custom APU 0(405|932)$/.test(n || "") ? "Steam Deck"
 applyTheme(document.documentElement.dataset.theme);
 (async () => {
   STATIC = await (await fetch("/api/static")).json();
+  $("app-ver").textContent = STATIC.version ? "v" + STATIC.version : "";   // from the VERSION file, via the data service
   $("hw").textContent = `${STATIC.cpu_model} · ${STATIC.gpu?.name || "no NVIDIA or AMD GPU found"} · ${STATIC.ram_total_gb} GB RAM`
     + (STATIC.elevated === false ? ` · ⚠ ${STATIC.elevated_hint || "not running as admin: no CPU temperatures or FPS"}` : "");
+  brandWidth();
   adaptToHardware();
   G.gpuName.textContent = shortGpu(STATIC.gpu?.name);
   G.cpuName.textContent = shortCpu(STATIC.cpu_model);

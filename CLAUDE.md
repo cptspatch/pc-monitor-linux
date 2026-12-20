@@ -5,7 +5,8 @@ github.com/cptspatch/pc-monitor-windows) is built to match it.
 
 ## Shared files: edit them here, never in the Windows project
 
-`static/index.html`, `static/companion.png`, `alerts.py`, `limits.py`, `phone.py`.
+`static/index.html`, `static/companion.png`, `static/themes/` (theme art), `static/fonts/`
+(theme fonts), `alerts.py`, `limits.py`, `phone.py`.
 The Windows build copies them from a tagged release of this repo (`LINUX_VER` in its
 `build.sh`).
 
@@ -24,5 +25,12 @@ The Windows build copies them from a tagged release of this repo (`LINUX_VER` in
 - Test window next to the user's own PC Monitor: set `PCM_APP_ID=local.PCMonitorTest`,
   otherwise the app only raises their window (single instance).
 - Measure CPU/RAM after changes to sampling or drawing (low overhead matters).
-- After a release: bump `APP_VER` in `build.sh`, `./build.sh`, add to `CHANGELOG.md`.
+- Themes: `.venv/bin/python tools/demo_server.py &` (fixed data), then
+  `python3 tools/screenshots.py OUT --boxes` shoots every theme and lists text that
+  doesn't fit; compare `OUT/boxes.json` between themes: every panel must be in the same
+  place in all of them. Check a few window sizes too (`--size 1600x900`, `1280x720`): the header
+  wraps onto two lines at some widths, and must do so at the same width in every theme. A new theme: one CSS variable block, one `THEMES` line, optional
+  art in `static/themes/`.
+- After a release: bump `VERSION` (the app shows it; `build.sh` reads it), `./build.sh`,
+  add to `CHANGELOG.md`.
   Only commit, push or release when the user asks.

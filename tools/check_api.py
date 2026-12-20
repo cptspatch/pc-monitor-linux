@@ -18,7 +18,7 @@ STATIC = {
     "cpu_model": str, "cpu_temp_label": str, "ram_total_gb": NUM, "started": NUM,
     "interval": NUM, "coarse_every": NUM, "gpu": dict, "limits": dict, "has_cpu_power": bool,
     "swap_label": (str, OPT), "elevated": (bool, OPT), "elevated_hint": (str, OPT),
-    "platform": (str, OPT),
+    "platform": (str, OPT), "version": (str, N, OPT),
 }
 GPU_STATIC = {
     "name": str, "vendor": str, "integrated": bool, "vram_total_gb": NUM,
@@ -70,6 +70,16 @@ def get(base, path):
         return json.load(r)
 
 
+def asset(base, path, ctype):
+    """Theme art and fonts: the page loads them by name from static/themes and static/fonts."""
+    try:
+        with urllib.request.urlopen(base + path, timeout=10) as r:
+            if not r.headers.get("Content-Type", "").startswith(ctype):
+                problems.append(f"{path}: served as {r.headers.get('Content-Type')}, expected {ctype}")
+    except OSError as e:
+        problems.append(f"{path}: not served ({e}); copy static/themes and static/fonts, serve /themes/ and /fonts/")
+
+
 def one_sample(base):
     with urllib.request.urlopen(base + "/api/stream", timeout=10) as r:
         for line in r:
@@ -104,6 +114,8 @@ def main():
     elif hist:
         check("history[0]", hist[0], ROW)
     check("phone", get(base, "/api/phone"), PHONE)
+    asset(base, "/themes/lcars.webp", "image/webp")
+    asset(base, "/fonts/rajdhani-600.woff2", "font/woff2")
     if static.get("has_cpu_power") and "power_w" not in s.get("cpu", {}):
         problems.append("sample.cpu.power_w: missing although has_cpu_power is true")
     if (static.get("gpu") or {}).get("has_hotspot") and not (static.get("limits") or {}).get("hotspot"):

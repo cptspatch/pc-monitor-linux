@@ -11,6 +11,7 @@ import glob
 import json
 import os
 import queue
+import re
 import threading
 import time
 from collections import deque
@@ -33,6 +34,14 @@ FINE_LEN = 3600           # 1 h of 1 s samples
 COARSE_EVERY = 10         # aggregate every 10 fine samples
 COARSE_LEN = 8640         # 24 h of 10 s samples
 MANGO_DIR = Path(settings.load().get("mango_dir") or Path.home() / ".local/share/mangohud-logs").expanduser()
+# The app's version: the VERSION file is the one place it is set (build.sh reads it too)
+try:
+    APP_VERSION = (HERE / "VERSION").read_text().strip() or None
+except OSError:
+    APP_VERSION = None
+# Files the page loads by name: theme art (static/themes/) and theme fonts (static/fonts/)
+ASSET_TYPES = {".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".svg": "image/svg+xml",
+               ".woff2": "font/woff2"}
 
 
 # ---------------------------------------------------------------- sensors
@@ -129,6 +138,7 @@ class Sampler(threading.Thread):
             "gpu": gpu_static,
             "limits": self.limits,
             "platform": "linux",
+            "version": APP_VERSION,
             "has_cpu_power": False,     # RAPL is root-only on Linux (the Windows edition has it)
             "swap_label": "Swap/zram",
             "started": time.time(),
@@ -315,6 +325,18 @@ class Handler(BaseHTTPRequestHandler):
                     break
             else:
                 self._send(404, "no companion image", "text/plain")
+        elif path.startswith(("/themes/", "/fonts/")):
+            self._asset(path)
+        else:
+            self._send(404, "not found", "text/plain")
+
+    def _asset(self, path):
+        """A theme's art or font: one plain file name in static/themes or static/fonts."""
+        folder, _, name = path[1:].partition("/")
+        ctype = ASSET_TYPES.get(Path(name).suffix.lower())
+        f = HERE / "static" / folder / name
+        if ctype and re.fullmatch(r"[A-Za-z0-9_-]+\.[a-z0-9]+", name) and f.is_file():
+            self._send(200, f.read_bytes(), ctype)
         else:
             self._send(404, "not found", "text/plain")
 

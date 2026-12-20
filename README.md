@@ -21,6 +21,36 @@ A lightweight dashboard for watching the PC while gaming: CPU/GPU usage, temps,
 GPU power vs limit, clocks, GPU throttle reasons, VRAM, RAM, and per-thread CPU load,
 with history (5 min / 15 min / 1 h at 1 s resolution, whole session at 10 s).
 
+![PC Monitor in the LCARS theme](docs/screenshots/lcars.png)
+
+## Themes
+24 looks, picked from **Theme** at the top right and remembered. Every theme is a pure
+reskin: the panels never move. The version you're running shows after the title.
+
+![All 24 themes](docs/screenshots/all-themes.png)
+
+| Midnight | Daylight | GTA 6 Vice City |
+|---|---|---|
+| ![Midnight](docs/screenshots/midnight.png) | ![Daylight](docs/screenshots/daylight.png) | ![Vice City](docs/screenshots/vicecity.png) |
+
+- **Originals:** Neon HUD, Hyperspace
+- **Standard:** Midnight, Daylight, Slate Mono, OLED Black, High Contrast
+- **Popular palettes:** Catppuccin Mocha, Tokyo Night, Nord, Gruvbox Dark (their official colours,
+  to match your editor and terminal)
+- **Franchise:** LCARS, Mass Effect, WoW Quest Log, FFXIV Aether
+- **Games:** Counter-Strike, V Rising, Cyberpunk 2077, GTA 6 Vice City
+- **Crew:** Crimson, Teal, Gold, Violet, Ice Blue
+
+Fan themes, not affiliated with or endorsed by the games' makers.
+
+**Adding a theme** (in `static/index.html`): one `html[data-theme="id"]` block of CSS
+variables (the list is at the top of the theme pack section), one line in `THEMES`, and
+optionally a picture `static/themes/<id>.webp` (or `.png`/`.svg`; transparent, at most
+1696x724; more looks as `<id>-2.webp`, `<id>-3.webp`…, which a click on the picture
+cycles through; shown bottom right, scaled to fit, never cropped;
+without it the theme still works). To check it: `.venv/bin/python tools/demo_server.py &`
+then `python3 tools/screenshots.py /tmp/shots id --boxes`.
+
 ## Hardware it supports
 - **NVIDIA GeForce** (proprietary driver, through NVML): everything, including the
   reasons the GPU is held back (power limit, thermal...).
@@ -50,7 +80,7 @@ If WebKitGTK isn't installed it opens in the web browser instead (`--browser` fo
 
 ## Installer (for other people's PCs)
 
-    ./build.sh      # -> dist/PC-Monitor-Linux-Setup.run  (bump APP_VER in build.sh first)
+    ./build.sh      # -> dist/PC-Monitor-Linux-Setup.run  (bump VERSION first)
 
 One self-extracting file for any x86_64 distro. The user runs `sh PC-Monitor-Linux-Setup.run`
 in a terminal (double-clicking it reopens itself in a terminal). It installs for that user

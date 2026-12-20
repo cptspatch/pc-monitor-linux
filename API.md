@@ -26,6 +26,8 @@ It exits with status 1 if anything required is missing.
 | `/api/history` | the last hour of 1 s rows (JSON list); `?res=coarse` gives 24 h of 10 s rows |
 | `/api/phone` | the Phone dialog's contents (below) |
 | `/companion` | optional picture for the status panel (png/webp/jpg), 404 if none |
+| `/themes/<file>` | a theme's art from `static/themes/` (png/webp/jpg/svg), 404 if missing |
+| `/fonts/<file>` | a theme's font from `static/fonts/` (woff2) |
 
 The service has no POST endpoints: phones on the Wi-Fi can look, never change anything.
 
@@ -59,6 +61,7 @@ Required unless marked optional. "null" means the value may be `null`.
 | `elevated` | bool, optional | Windows: running with admin rights. `false` shows a warning |
 | `elevated_hint` | string, optional | the text of that warning |
 | `platform` | string, optional | "linux" or "windows": for logs and people, not for the page |
+| `version` | string, null, optional | the app's version, e.g. "1.2.0", shown as "v1.2.0" after the title. Read from the `VERSION` file; nothing is shown without it |
 
 What the page does with them:
 - 4th tile on the CPU side: `gpu.has_throttle` → "GPU clock limiters"; else `has_cpu_power`
@@ -122,7 +125,7 @@ Coarse rows average each field over 10 s, except temperatures, `cpu_max_core`,
 Linux is the main edition. The Windows edition is built to match it.
 
 - **Shared files**, edited only in this repo: `static/index.html`, `static/companion.png`,
-  `alerts.py`, `phone.py`. The Windows build copies them from a tagged Linux release
+  `static/themes/`, `static/fonts/`, `alerts.py`, `limits.py`, `phone.py`. The Windows build copies them from a tagged Linux release
   (`LINUX_VER` in its `build.sh`) and keeps no copies of its own.
 - **A new feature** is built and released here first. If it needs data the Windows
   service doesn't send yet, add it to this file and note "Windows: needs …" under the
