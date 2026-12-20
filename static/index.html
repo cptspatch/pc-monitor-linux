@@ -335,7 +335,7 @@
     <div class="card panel"><h2>Frametime (ms)</h2><div class="legend" id="lg-ft"></div><div class="plot" id="c-ft"></div></div>
     <div class="card panel"><h2>Usage (%)</h2><div class="legend" id="lg-usage"></div><div class="plot" id="c-usage"></div></div>
     <div class="card panel"><h2>Temperatures (°C)</h2><div class="legend" id="lg-temp"></div><div class="plot" id="c-temp"></div></div>
-    <div class="card panel"><h2>GPU power (W)</h2><div class="legend" id="lg-power"></div><div class="plot" id="c-power"></div></div>
+    <div class="card panel"><h2 id="h-power">GPU power (W)</h2><div class="legend" id="lg-power"></div><div class="plot" id="c-power"></div></div>
     <div class="card panel"><h2>Clocks (MHz)</h2><div class="legend" id="lg-clock"></div><div class="plot" id="c-clock"></div></div>
     <div class="card panel"><h2>VRAM used (GB)</h2><div class="legend" id="lg-vram"></div><div class="plot" id="c-vram"></div></div>
     <div class="card panel"><h2>RAM used (GB)</h2><div class="legend" id="lg-ram"></div><div class="plot" id="c-ram"></div></div>
@@ -487,7 +487,8 @@ loadLevelColors();
 // ------------------------------------------------------------------ tiles
 const TILES = {
   "tiles-gpu": [["gpu-util", "GPU usage"], ["gpu-temp", "GPU temperature"], ["gpu-power", "GPU power"], ["gpu-vram", "VRAM"]],
-  "tiles-cpu": [["cpu-util", "CPU usage", "cpu"], ["cpu-temp", "CPU temperature", "cpu"], ["ram", "RAM", "cpu"], ["gpu-throttle", "GPU clock limiters"]],
+  // the 4th tile depends on the hardware: see adaptToHardware()
+  "tiles-cpu": [["cpu-util", "CPU usage", "cpu"], ["cpu-temp", "CPU temperature", "cpu"], ["ram", "RAM", "cpu"], ["extra", "GPU clock limiters"]],
 };
 for (const [box, list] of Object.entries(TILES)) {
   $(box).innerHTML = list.map(([id, label, kind]) => `
@@ -521,9 +522,10 @@ const gpuPowerPct = g => g.power_w == null ? null
 function renderTiles(s) {
   const g = s.gpu || {}, c = s.cpu, m = s.mem, info = GPU();
   const vramTot = info.vram_total_gb;
+  const clocks = `Core ${num(g.clock_core)} MHz · Mem ${num(g.clock_mem)} MHz`;
   const utilSub = g.asleep ? "Asleep (not in use)"
     : [g.mem_util != null ? `Memory controller ${num(g.mem_util)}%` : info.integrated ? "Built into the CPU" : "",
-       g.pstate != null ? `P${num(g.pstate)}` : ""].filter(Boolean).join(" · ");
+       g.pstate != null ? `P${num(g.pstate)}` : ""].filter(Boolean).join(" · ") || clocks;
   setTile("gpu-util", `${num(g.util)}<small>%</small>`, g.util, level(g.util, LIMITS.pct), utilSub);
   const gl = level(g.temp, LIMITS.gpuTemp), hl = level(g.hotspot, LIMITS.hotspot);
   const tl = LVL_RANK[hl] > LVL_RANK[gl] ? hl : gl;
@@ -535,12 +537,12 @@ function renderTiles(s) {
                                        : `${num(g.power_w)}<small> W</small>`,
     gpuPowerPct(g), null,
     info.power_is_chip ? `Whole chip (CPU + GPU) · Core ${num(g.clock_core)} MHz`
-                       : `Core ${num(g.clock_core)} MHz · Mem ${num(g.clock_mem)} MHz`);
+    : g.power_limit_w ? clocks : `Peak this session ${num(gpuPeakW || null)} W`);
   const vp = vramTot ? g.vram_used_gb / vramTot * 100 : null;
   setTile("gpu-vram", `${num(g.vram_used_gb, 1)}<small> / ${num(vramTot, 0)} GB</small>`, vp,
     level(vp, LIMITS.pct), vp != null ? `${num(vp)}% used` : "");
   setTile("cpu-util", `${num(c.util)}<small>%</small>`, c.util, level(c.max_core, LIMITS.pct),
-    `Busiest thread ${num(c.max_core)}% · Load ${num(c.load1, 2)}`);
+    `Busiest thread ${num(c.max_core)}%` + (c.load1 != null ? ` · Load ${num(c.load1, 2)}` : ""));
   const cl = level(c.temp, LIMITS.cpuTemp);
   const temps = Object.entries(c.temps || {});
   let parts = temps.filter(([k]) => k.startsWith("Tccd")).map(([k, v]) => `${k.replace("Tccd", "CCD")} ${num(v)}°`).join(" · ");
@@ -549,20 +551,25 @@ function renderTiles(s) {
   setTile("cpu-temp", `${num(c.temp)}<small> °C</small>`, c.temp, cl,
     [statusSpan(cl), parts, c.governor || ""].filter(Boolean).join(" · "));
   setTile("ram", `${num(m.used_gb, 1)}<small> / ${num(STATIC?.ram_total_gb, 0)} GB</small>`, m.percent,
-    level(m.percent, LIMITS.pct), `Swap/zram ${num(m.swap_used_gb, 2)} GB`);
-  if (info.has_throttle) {   // NVIDIA: why the GPU isn't running faster
+    level(m.percent, LIMITS.pct), `${STATIC?.swap_label || "Swap/zram"} ${num(m.swap_used_gb, 2)} GB`);
+  const extra = extraTile();
+  if (extra === "cpu-power") {   // Windows edition: CPU package power from LibreHardwareMonitor
+    const fastest = c.freq?.length ? Math.max(...c.freq) : null;
+    setTile("extra", `${num(c.power_w)}<small> W</small>`, null, null,
+      c.power_w == null && STATIC?.elevated === false ? "Needs admin: run Setup" : `Fastest core ${num(fastest)} MHz`);
+  } else if (extra === "throttle") {   // NVIDIA: why the GPU isn't running faster
     const lim = limiters(g);
-    setTile("gpu-throttle",
+    setTile("extra",
       lim.length ? `<span class="status serious" style="font-size:26px">▲ ${lim.join(", ")}</span>`
                  : `<span class="status good" style="font-size:26px">✓ None</span>`,
       null, null,
       lim.includes("Power limit") ? `Capped at ${num(g.power_limit_w)} W` : g.util != null && g.util < 10 ? "GPU is mostly idle" : "");
-  } else if (info.has_hotspot) {   // Radeon: the hottest point on the chip, where it slows down first
+  } else if (extra === "hotspot") {   // Radeon: the hottest point on the chip, where it slows down first
     const crit = STATIC?.limits?.hotspot_crit || 110;
-    setTile("gpu-throttle", `${num(g.hotspot)}<small> °C</small>`, g.hotspot != null ? g.hotspot / crit * 100 : null,
+    setTile("extra", `${num(g.hotspot)}<small> °C</small>`, g.hotspot != null ? g.hotspot / crit * 100 : null,
       hl, `${statusSpan(hl)} · Slows down at ${num(crit)} °C`);
   } else {
-    setTile("gpu-throttle", `${num(g.clock_core)}<small> MHz</small>`, null, null,
+    setTile("extra", `${num(g.clock_core)}<small> MHz</small>`, null, null,
       g.clock_mem != null ? `Memory ${num(g.clock_mem)} MHz` : "");
   }
 
@@ -570,6 +577,10 @@ function renderTiles(s) {
 }
 const limiters = g => (g.throttle || []).filter(r => !["Sync boost", "App clocks", "Display clock"].includes(r));
 const LVL_RANK = {good: 0, warning: 1, critical: 2};
+// what the 4th CPU-side tile shows: GPU throttle reasons (NVIDIA on Linux), CPU package
+// power (Windows edition), the Radeon hot spot, or else the GPU clock
+const extraTile = () => GPU().has_throttle ? "throttle" : STATIC?.has_cpu_power ? "cpu-power"
+  : GPU().has_hotspot ? "hotspot" : "clock";
 
 // ------------------------------------------------------------------ central gauge (SVG)
 const SVGNS = "http://www.w3.org/2000/svg";
@@ -666,7 +677,8 @@ function renderGauge(s) {
     G.fps.textContent = "–";
     G.lows.textContent = `LAST: ${gm.last_game.game}`.slice(0, 22);
   } else {
-    G.game.textContent = "NO GAME RUNNING"; G.fps.textContent = "–"; G.lows.textContent = "";
+    G.game.textContent = "NO GAME RUNNING"; G.fps.textContent = "–";
+    G.lows.textContent = gm.capture === "off" ? "FPS CAPTURE OFF" : "";   // Windows: PresentMon not running
   }
 }
 
@@ -738,10 +750,10 @@ function renderStatus(s) {
     ["VRAM", level(vp, LIMITS.pct), `${num(vp)}% used`],
     ["RAM", level(s.mem.percent, LIMITS.pct), `${num(s.mem.percent)}% used`],
   ];
+  if (GPU().has_hotspot)
+    checks.splice(1, 0, ["GPU hot spot", level(g.hotspot, LIMITS.hotspot), `${num(g.hotspot)} °C`]);
   if (GPU().has_throttle)
     checks.push(["GPU limiters", lim.some(r => r.startsWith("Thermal")) ? "warning" : "good", lim.length ? lim.join(", ") : "None"]);
-  else if (GPU().has_hotspot)
-    checks.splice(1, 0, ["GPU hot spot", level(g.hotspot, LIMITS.hotspot), `${num(g.hotspot)} °C`]);
   const al = s.alerts || {active: [], log: []};
   const top = al.active[0];
   let msg;
@@ -965,7 +977,8 @@ const charts = [
   ]}),
   new LineChart("c-power", {legend: "lg-power", area: true,
     refs: () => latest?.gpu?.power_limit_w ? [{v: latest.gpu.power_limit_w, label: `Limit ${latest.gpu.power_limit_w} W`}] : [],
-    series: [{key: "gpu_power", name: "GPU power", color: "s1", unit: " W", d: 0}]}),
+    series: [{key: "gpu_power", name: "GPU power", color: "s1", unit: " W", d: 0},
+             {key: "cpu_power", name: "CPU package", color: "s2", unit: " W", d: 0, when: () => STATIC?.has_cpu_power}]}),
   new LineChart("c-clock", {legend: "lg-clock",
     strip: {key: "gpu_throttle", name: "GPU throttled", when: () => GPU().has_throttle},
     series: [
@@ -1033,20 +1046,31 @@ function drawCores() {
 let COLS = [["t", "Time"], ["fps", "FPS"], ["ft_max", "Slowest frame ms"], ["cpu_util", "CPU %"], ["cpu_max_core", "Busiest thread %"], ["cpu_temp", "CPU °C"],
   ["gpu_util", "GPU %"], ["gpu_temp", "GPU °C"], ["gpu_power", "GPU W"], ["gpu_clock", "GPU MHz"],
   ["gpu_vram", "VRAM GB"], ["ram_used", "RAM GB"], ["gpu_throttle", "Held back"]];
+// Everything below depends only on what the data service reports in /api/static (see API.md),
+// never on which operating system it is: the Windows edition uses this same page.
 function adaptToHardware() {   // once /api/static has said which GPU and CPU this PC has
   applyLimits(STATIC.limits);
   const info = GPU();
   for (const c of charts) {
     c.o.series = c.o.series.filter(s => !s.when || s.when());
     if (c.o.strip?.when && !c.o.strip.when()) c.o.strip = null;
-    for (const s of c.o.series) if (s.key === "cpu_temp") s.name = `CPU (${STATIC.cpu_temp_label || "temp"})`;
+    for (const s of c.o.series) {
+      if (s.key === "cpu_temp") s.name = `CPU (${STATIC.cpu_temp_label || "temp"})`;
+      if (s.key === "gpu_power" && STATIC.has_cpu_power) s.name = "GPU";
+    }
+    if (c.el.id === "c-temp" && info.has_hotspot) c.o.yMax = 110;   // Radeon hot spot runs up to 110 °C
     c.renderLegend();
+  }
+  if (STATIC.has_cpu_power) {
+    $("h-power").textContent = "Power (W)";
+    COLS.splice(COLS.findIndex(([k]) => k === "cpu_temp") + 1, 0, ["cpu_power", "CPU W"]);
   }
   if (!info.has_throttle) COLS = COLS.filter(([k]) => k !== "gpu_throttle");
   if (info.has_hotspot) COLS.splice(COLS.findIndex(([k]) => k === "gpu_temp") + 1, 0, ["gpu_hotspot", "Hot spot °C"]);
-  $("t-gpu-throttle").querySelector(".label").textContent =
-    info.has_throttle ? "GPU clock limiters" : info.has_hotspot ? "GPU hot spot" : "GPU clock";
-  $("t-gpu-throttle").dataset.kind = "gpu";
+  const extra = extraTile();
+  $("t-extra").querySelector(".label").textContent = {throttle: "GPU clock limiters", "cpu-power": "CPU power",
+    hotspot: "GPU hot spot", clock: "GPU clock"}[extra];
+  $("t-extra").dataset.kind = extra === "cpu-power" ? "cpu" : "gpu";
   if (info.vendor === "amd" && info.integrated) $("t-gpu-vram").querySelector(".label").textContent = "Graphics memory";
 }
 function renderTable() {
@@ -1073,10 +1097,7 @@ async function renderPhone() {
       <p class="note">Close PC Monitor, stop that data service (press Ctrl+C in its terminal),
       then open PC Monitor again. Or start it with <code>./run.sh --host 0.0.0.0</code>.</p>`;
   } else if (!p.enabled) {
-    body.innerHTML = `<p>Phone viewing is turned off.</p>
-      <p class="note">To turn it on, delete <b>~/.config/pc-monitor/settings.json</b>
-      (or change <code>"phone_access": false</code> in it to <code>true</code>),
-      then close PC Monitor and open it again.</p>`;
+    body.innerHTML = `<p>Phone viewing is turned off.</p><p class="note">${p.how_to_enable || ""}</p>`;
   } else if (!p.urls.length) {
     body.innerHTML = `<p>This PC isn't connected to a home network right now, so there's no address for your phone.</p>`;
   } else {
@@ -1211,7 +1232,8 @@ const shortCpu = n => /^AMD Custom APU 0(405|932)$/.test(n || "") ? "Steam Deck"
 applyTheme(document.documentElement.dataset.theme);
 (async () => {
   STATIC = await (await fetch("/api/static")).json();
-  $("hw").textContent = `${STATIC.cpu_model} · ${STATIC.gpu?.name || "no NVIDIA or AMD GPU found"} · ${STATIC.ram_total_gb} GB RAM`;
+  $("hw").textContent = `${STATIC.cpu_model} · ${STATIC.gpu?.name || "no NVIDIA or AMD GPU found"} · ${STATIC.ram_total_gb} GB RAM`
+    + (STATIC.elevated === false ? ` · ⚠ ${STATIC.elevated_hint || "not running as admin: no CPU temperatures or FPS"}` : "");
   adaptToHardware();
   G.gpuName.textContent = shortGpu(STATIC.gpu?.name);
   G.cpuName.textContent = shortCpu(STATIC.cpu_model);

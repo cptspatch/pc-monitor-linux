@@ -1,5 +1,9 @@
 """Threshold alerts, evaluated by the backend once per sample.
 
+Shared by both editions (the Windows build copies this file from the Linux repo). The
+data service passes its temperature limits in: Alerts(vram_total_gb, limits), with
+limits as in /api/static (see API.md).
+
 A condition must hold for SUSTAIN_S seconds before it raises (so one-second
 spikes don't alert), and must fall below its threshold minus a small margin
 for CLEAR_S seconds before it clears (so it doesn't flap on the boundary).

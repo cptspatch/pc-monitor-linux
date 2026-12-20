@@ -103,7 +103,7 @@ Without a window:
 - Header shows the backend's own CPU and RAM use.
 
 ## Files
-- `server.py`: sampler + HTTP server (stdlib, psutil), CPU temps and alert limits
+- `server.py`: sampler + HTTP server (stdlib, psutil), CPU temps
 - `gpus.py`: GPU readers (NVIDIA via nvidia-ml-py, AMD via amdgpu sysfs) and the choice
 - `static/index.html`: the dashboard page (no external libraries)
 - `app.py`: starts the data service and opens the window or browser; `window.py`: the
@@ -113,6 +113,12 @@ Without a window:
   launcher, `README.txt` for users, the icon)
 - `mango.py`: MangoHud log reader
 - `phone.py`: phone viewing (home-network address, QR code, on/off setting)
+- `limits.py`: alert temperatures for each CPU and GPU
+- `API.md`: the data the page reads; `tools/check_api.py` checks a running data service
+
+The page, `alerts.py`, `limits.py` and `phone.py` are shared with the
+[Windows edition](https://github.com/cptspatch/pc-monitor-windows), which copies them
+from a release of this repo: change them here (see API.md).
 
 ## Not included (yet)
 - CPU package power (RAPL counter is root-only; deliberately left locked)

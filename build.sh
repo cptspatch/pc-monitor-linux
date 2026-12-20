@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
-APP_VER=1.0.0         # bump for each release you send out
+APP_VER=1.1.0         # bump for each release you send out
 # Linux wheels (pinned). psutil's is abi3: one wheel for every CPython 3.6+.
 WHEELS=(psutil==7.2.2 nvidia-ml-py==13.620.70 segno==1.6.6)
 
@@ -26,7 +26,7 @@ echo "== assembling $STAGE"
 rm -rf "$STAGE" "$OUT"
 APP="$STAGE/app"
 mkdir -p "$APP/static" "$APP/lib" "$APP/licenses"
-cp server.py gpus.py alerts.py mango.py phone.py settings.py app.py window.py "$APP/"
+cp server.py gpus.py alerts.py limits.py mango.py phone.py settings.py app.py window.py "$APP/"
 cp static/index.html "$APP/static/"
 for f in static/companion.*; do [ -e "$f" ] && cp "$f" "$APP/static/"; done
 cp packaging/launcher.py "$APP/pc-monitor"

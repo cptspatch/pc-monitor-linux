@@ -11,7 +11,6 @@ import glob
 import json
 import os
 import queue
-import re
 import threading
 import time
 from collections import deque
@@ -21,6 +20,7 @@ from pathlib import Path
 import psutil
 
 import gpus
+import limits
 import phone
 import settings
 from alerts import Alerts
@@ -87,34 +87,14 @@ class CpuTemps:
         return out
 
 
-def cpu_tjmax(model, temps):
-    """Highest safe CPU temperature (°C). Intel reports it; for Ryzen it depends on the model."""
-    if temps.crit and 70 <= temps.crit <= 115:
-        return temps.crit
-    if re.search(r"\b7\d{3}X3D", model):
-        return 89
-    if re.search(r"\b5\d{3}(X3D|X|G|GE|GT)?\b", model) and "Ryzen" in model:
-        return 90
-    return 95
-
-
 def limits_for(model, temps, gpu):
-    """Warning and critical temperatures (°C) for this PC's parts, used by alerts.py and
-    the page. CPU: 9 and 2 degrees below its TjMax (7800X3D: 80/87)."""
-    tj = cpu_tjmax(model, temps)
-    cpu = [round(tj - 9), round(tj - 2)]
-    if gpu is None or gpu.vendor == "nvidia":
-        gpu_temp = [78, 83]   # GeForce cards start lowering their clocks around 83 °C
-    elif gpu.integrated:
-        gpu_temp = cpu        # graphics built into the CPU: same chip, same limit
-    else:
-        gpu_temp = [80, 88]   # Radeon edge temperature
-    hot = None
+    """This PC's alert temperatures (see limits.py, shared with the Windows edition)."""
+    crit = None
     if gpu is not None and gpu.vendor == "amd" and gpu.temp_junction:
-        crit = read_int(str(gpu.temp_junction).replace("_input", "_crit"))
-        crit = crit / 1000 if crit and 90_000 <= crit <= 125_000 else 110
-        hot = [round(crit - 10), round(crit - 3)]   # Radeon hot spot: slows down at 110 °C
-    return {"cpu_temp": cpu, "gpu_temp": gpu_temp, "hotspot": hot, "hotspot_crit": hot and hot[1] + 3}
+        c = read_int(str(gpu.temp_junction).replace("_input", "_crit"))
+        crit = c / 1000 if c else None
+    return limits.limits_for(model, temps.crit, gpu.vendor if gpu else None,
+                             bool(gpu and gpu.integrated), bool(gpu and gpu.static["has_hotspot"]), crit)
 
 
 # ---------------------------------------------------------------- sampler
@@ -148,6 +128,9 @@ class Sampler(threading.Thread):
             "ram_total_gb": round(psutil.virtual_memory().total / 2**30, 1),
             "gpu": gpu_static,
             "limits": self.limits,
+            "platform": "linux",
+            "has_cpu_power": False,     # RAPL is root-only on Linux (the Windows edition has it)
+            "swap_label": "Swap/zram",
             "started": time.time(),
             "interval": INTERVAL,
             "coarse_every": COARSE_EVERY,

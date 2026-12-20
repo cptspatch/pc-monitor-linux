@@ -3,6 +3,7 @@
 Imported by app.py only when those system libraries are installed; importing this
 module raises ImportError or ValueError when they aren't.
 """
+import os
 import signal
 from pathlib import Path
 
@@ -23,7 +24,7 @@ try:   # newer PyGObject moved unix signal handling to GLibUnix
 except (ValueError, ImportError, AttributeError):
     _signal_add = GLib.unix_signal_add
 
-APP_ID = "local.PCMonitor"
+APP_ID = os.environ.get("PCM_APP_ID", "local.PCMonitor")   # tests use another, to run next to a real one
 HERE = Path(__file__).resolve().parent
 
 
