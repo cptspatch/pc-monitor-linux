@@ -1,0 +1,6 @@
+# build output and download cache (./build.sh recreates them)
+/dist/
+/.build-cache/
+/.venv/
+__pycache__/
+*.pyc
